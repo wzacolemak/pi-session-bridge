@@ -24,6 +24,8 @@
 | `deploy/claude-code-bridge-hook.mjs` | claude code Stop hook（可选）。回合结束时自动检查收件箱并把消息喂回会话，补上 MCP 拉取式的送达缺口；与 MCP server 共享同一 agentId。 |
 | `deploy/claude-waker.mjs` | 唤起器（可选，Linux）。常驻轮询 broker，把发往本机 claude 会话的消息注入其输入通道并回车——空闲中的 claude 立即被唤醒处理。多策略：tmux pane（`send-keys`）→ GNU screen（`stuff -p <窗口号>`）；裸终端/VS Code/Windows 无安全注入原语，消息留给 Stop hook 回合末送达。配 systemd 服务 `pi-bridge-waker`。 |
 | `dsh/` | dsh（DeepSeek Harness）relay 插件（可选）。把 dsh 会话接入 broker（身份 `<主机名>/dsh-<sessionId>`，冷会话也注册可收排队消息），活跃会话自动注入收件（urgent→steer / 普通→followup），提供同名三工具，与 pi / claude code 互发。 |
+| `deploy/agy-acp-bridge.mjs` | agy（Antigravity CLI）ACP 桥接（可选）。自己 spawn `agy acp` 持有会话，broker 来消息就用 `session/prompt` 开新回合——空闲 agy 可被主动唤醒，这是 claude-waker 想干但受 TIOCSTI 限制做不到的事。默认纯 ACP（回信由桥接进程代发），`AGY_INJECT_MCP=1` 可改为向会话注入 MCP 工具。 |
+| `deploy/agy-stop-hook.mjs` | agy Stop hook（可选）。给手动在终端里用 agy 的场景补回合末取件；比 ACP 桥接弱（不能唤醒空闲会话）。 |
 
 所有客户端共用同一个 broker 与消息语义：pi 会话、claude code、codex 之间可以互发消息。
 
@@ -147,6 +149,25 @@ claude code 的送达与唤醒分两层：**正在工作**的会话由 Stop hook
 禁止（仅限自身控制终端，实测 EPERM），所以裸 SSH / 桌面终端 / VS Code 集成
 终端 / Windows 里的会话无法外部唤醒——消息排队不丢，等下次交互的回合末由
 Stop hook 送达；需要这类会话被实时驱动时，把它跑进 tmux/screen 即可。
+
+### agy（Antigravity CLI）—— ACP 桥接（可选）
+
+agy 支持标准 ACP（`agy acp`），因此不必走 MCP 的拉取式路径：桥接进程持有会话，
+broker 有消息就开新回合，**空闲的 agy 也能被推送唤醒**。
+
+```bash
+node deploy/agy-acp-bridge.mjs --name myagent --cwd ~/projects/myagent \
+  --model gemini-4-neon-high --mode accept-edits
+```
+
+身份是 `<主机名>/agy-<--name>`。默认**纯 ACP**：不向会话注入任何 bridge 工具，
+agy 本轮的输出文本由桥接进程代发回发信方。若需要 agy 主动给第三方发消息，
+用 `AGY_INJECT_MCP=1` 切到工具注入模式。
+
+完整说明（两种模式对比、参数、systemd 部署、踩坑）见 [`docs/agy.md`](docs/agy.md)。
+
+> 与 `dsh/` 插件一样，工具名会与 `mcp/server.mjs` 重叠——同一台机器上同时用
+> ACP 桥接和 MCP 客户端时，注意别让两者注册成同一个 agentId。
 
 ## 工具（agent 可调用）
 

@@ -1,0 +1,24 @@
+[Unit]
+Description=pi-bridge agy ACP bridge (push-wake idle agy)
+After=pi-bridge-broker.service
+Wants=pi-bridge-broker.service
+
+[Service]
+Type=simple
+# --name 决定身份后缀（<主机名>/agy-<name>），--cwd 是 agy 的工作区
+ExecStart=/usr/local/bin/node %h/pi-bridge/deploy/agy-acp-bridge.mjs --name myagent --cwd %h/projects/myagent --mode accept-edits
+Restart=on-failure
+RestartSec=10
+
+# 关键: PATH 里必须有 docker —— agy 的启动包装脚本靠 `docker inspect <容器>`
+# 解析代理地址，非交互环境（systemd / cron / bash -lc）拿不到这个变量会直接失败。
+# HOME 也必须显式给: agy 靠它找 ~/.gemini 凭据和 ~/.local/bin/agy-real。
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+Environment=HOME=%h
+Environment=BRIDGE_URL=http://127.0.0.1:3777
+Environment=AGY_PERMISSION=allow
+# 需要 agy 能主动调 session_send 给第三方发消息时，取消下一行注释：
+#Environment=AGY_INJECT_MCP=1
+
+[Install]
+WantedBy=default.target
