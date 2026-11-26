@@ -1,0 +1,15 @@
+[Unit]
+Description=pi-bridge agy waker (tmux send-keys, idle-only)
+After=pi-bridge-broker.service
+Wants=pi-bridge-broker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/node /home/colemak/pi-bridge/deploy/agy-waker.mjs
+Restart=on-failure
+RestartSec=5
+Environment=BRIDGE_URL=http://127.0.0.1:3777
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target

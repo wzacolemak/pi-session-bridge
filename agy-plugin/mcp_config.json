@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "session-bridge": {
+      "command": "node",
+      "args": ["/home/colemak/infra/pi-bridge/mcp/server.mjs"],
+      "env": {
+        "BRIDGE_URL": "http://127.0.0.1:3777"
+      }
+    }
+  }
+}

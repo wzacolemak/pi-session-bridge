@@ -54,6 +54,21 @@ export const Config = z.object({
   announceToAgent: z.boolean().default(true),
 })
 
+/** 从进程环境探测「我是否跑在 herdr 终端里」(herdr 是 tmux 的并行机制)。
+ * herdr 给终端内所有进程注入 HC_TERMINAL_ID / HC_TERMINAL_SOCKET / HC_SCOPE;
+ * 不在 herdr 里时三者都没有（HC_SESSION 是用户自己设的，不能当判据）。
+ * 探测结果只作为注册时的附加属性上报——消息怎么送由 broker 决定。 */
+function detectHerdr (env = process.env) {
+  const terminal = String(env.HC_TERMINAL_ID || '').trim()
+  if (!terminal) return null
+  return {
+    terminal,
+    socket: String(env.HC_TERMINAL_SOCKET || ''),
+    scope: String(env.HC_SCOPE || ''),
+    host: (os.hostname().split('.')[0] || 'unknown').toLowerCase(),
+  }
+}
+
 const MACHINE = (os.hostname().split('.')[0] || 'unknown').toLowerCase()
 const MSG_CAP = 20000
 /** 公告在工具引导带的顺序（避开 dsh-session-bridge 的 155）。 */
@@ -98,6 +113,15 @@ function createRelay (ctx, config) {
   const BRIDGE_URL = String(config?.bridgeUrl || process.env.PI_BRIDGE_URL || process.env.BRIDGE_URL || '').replace(/\/+$/, '')
   const TOKEN = String(config?.token || process.env.PI_BRIDGE_TOKEN || process.env.BRIDGE_TOKEN || '')
   const pollMs = config?.pollMs ?? 3000
+  /** 本进程所在的 herdr 终端; 没跑在 herdr 里时为 null。 */
+  const herdr = detectHerdr()
+  /** 只有「一个进程只服务一个 live 会话」时, 终端才等于那个会话的屏幕(如 dsh-tui)。
+   * dsh web 一个进程挂多个会话、没有对应屏幕, 不上报——否则 broker 会以为往那块屏
+   * 打字就能唤醒某个 web 会话。 */
+  const herdrProps = (liveCount) =>
+    (herdr && liveCount === 1)
+      ? { herdr: { host: MACHINE, terminal: herdr.terminal, scope: herdr.scope } }
+      : {}
 
   const api = async (path, init) => {
     const res = await fetch(BRIDGE_URL + path, {
@@ -163,7 +187,10 @@ function createRelay (ctx, config) {
       // 只注册 live 会话: 历史冷会话注册会让 broker 列表塞满 ● 尸体（一个活进程
       // 持续刷新全部历史条目的心跳）。dsh 会话在 GUI/任务中打开时 relay 会在
       // ≤3s 内把它注册上线; 会话关闭后心跳停止, 90s 后被 broker TTL 清除。
-      for (const s of sessions.filter(e => e.live)) {
+      const liveSessions = sessions.filter(e => e.live)
+      // 跑在 herdr 里就把终端地址作为附加属性上报; 身份与命名规则一概不变。
+      const hp = herdrProps(liveSessions.length)
+      for (const s of liveSessions) {
         const agent = ctx.agents.get(s.sessionId)
         const name = (agent ? titleFromAgent(agent) : '') || s.title
         api('/register', {
@@ -175,11 +202,12 @@ function createRelay (ctx, config) {
             cwd: s.cwd,
             name,
             model: 'dsh',
+            ...hp,
           }),
         }).catch(() => {})
       }
       // 取件同样只针对活跃会话
-      for (const s of sessions.filter(e => e.live)) {
+      for (const s of liveSessions) {
         const inbox = await api(`/poll?agent=${encodeURIComponent(bridgeIdOf(s.sessionId))}`).catch(() => null)
         if (!inbox || !(inbox.messages || []).length) continue
         const agent = ctx.agents.get(s.sessionId)
@@ -262,7 +290,7 @@ function createRelay (ctx, config) {
 
   const listTool = defineTool({
     name: 'session_list',
-    description: '列出 pi-session-bridge broker 上所有机器的活跃 agent 会话（pi、claude code、dsh 等），含 主机/名称、完整 agentId、工作目录与模型。用完整 agentId 作为 session_send 的目标。Triggers: 查看有哪些可用会话、寻找消息目标。',
+    description: '列出 pi-session-bridge broker 上所有机器的活跃 agent 会话（pi、claude code、dsh、agy 等），含 主机/名称、完整 agentId、工作目录与模型。用完整 agentId 作为 session_send 的目标。带 [直连] 标记的会话跑在 herdr 持久终端里，发给它的消息会被 broker 直接贴进那块屏（不必等它取件）；无标记的走离线排队。Triggers: 查看有哪些可用会话、寻找消息目标。',
     parameters: {},
     output: {
       schema: {
@@ -281,6 +309,7 @@ function createRelay (ctx, config) {
                 name: { type: 'string' },
                 cwd: { type: 'string' },
                 model: { type: 'string' },
+                herdr: { type: 'boolean' },
               },
             },
           },
@@ -293,7 +322,8 @@ function createRelay (ctx, config) {
           : value.sessions.map(a => {
               const label = a.name ? `${a.machine}/${a.name}` : a.agentId
               const addr = label === a.agentId ? '' : `  [${a.agentId}]`
-              return `${label}${addr}  cwd=${a.cwd || '?'}  model=${a.model || '?'}`
+              const direct = a.herdr ? '  [直连]' : ''
+              return `${label}${addr}${direct}  cwd=${a.cwd || '?'}  model=${a.model || '?'}`
             }).join('\n'),
       }],
     },
@@ -307,6 +337,7 @@ function createRelay (ctx, config) {
           name: String(a.name ?? ''),
           cwd: String(a.cwd ?? ''),
           model: String(a.model ?? ''),
+          herdr: a.herdr !== undefined && a.herdr !== null,
         })),
       }
     },

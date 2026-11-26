@@ -1,0 +1,11 @@
+{
+  "bridge-inbox": {
+    "Stop": [
+      {
+        "type": "command",
+        "timeout": 15,
+        "command": "BRIDGE_URL=http://127.0.0.1:3777 node /home/colemak/infra/pi-bridge/deploy/agy-stop-hook.mjs"
+      }
+    ]
+  }
+}

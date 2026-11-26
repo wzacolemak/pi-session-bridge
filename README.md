@@ -18,12 +18,12 @@
 
 | 组件 | 说明 |
 | --- | --- |
-| `broker/broker.mjs` | 独立消息中继。零依赖，Node >= 16，单文件。维护注册表、按会话离线排队（上限 100 条/会话，溢出丢最旧）、活跃清理（30s 心跳窗口；停止心跳超过 90s 的注册连同其离线队列自动删除，退出即从列表消失）。 |
+| `broker/broker.mjs` | 独立消息中继。零依赖，Node >= 16，单文件。维护注册表、按会话离线排队（上限 100 条/会话，溢出丢最旧）、活跃清理（30s 心跳窗口；停止心跳超过 90s 的注册连同其离线队列自动删除，退出即从列表消失）。目标上报了 herdr 终端时改为直接 `hc send` 贴进那块屏（见下）。 |
 | `src/session-bridge.ts` | pi 扩展。周期注册 + 拉取消息并注入会话；提供三个工具、两个斜杠命令。 |
 | `mcp/server.mjs` | stdio MCP server（零依赖，手工 JSON-RPC 2.0）。让 claude code / codex / gemini cli 等任何 MCP 客户端获得同款三个工具。 |
 | `deploy/claude-code-bridge-hook.mjs` | claude code Stop hook（可选）。回合结束时自动检查收件箱并把消息喂回会话，补上 MCP 拉取式的送达缺口；与 MCP server 共享同一 agentId。 |
 | `deploy/claude-waker.mjs` | 唤起器（可选，Linux）。常驻轮询 broker，把发往本机 claude 会话的消息注入其输入通道并回车——空闲中的 claude 立即被唤醒处理。多策略：tmux pane（`send-keys`）→ GNU screen（`stuff -p <窗口号>`）；裸终端/VS Code/Windows 无安全注入原语，消息留给 Stop hook 回合末送达。配 systemd 服务 `pi-bridge-waker`。 |
-| `dsh/` | dsh（DeepSeek Harness）relay 插件（可选）。把 dsh 会话接入 broker（身份 `<主机名>/dsh-<sessionId>`，冷会话也注册可收排队消息），活跃会话自动注入收件（urgent→steer / 普通→followup），提供同名三工具，与 pi / claude code 互发。 |
+| `dsh/` | dsh（DeepSeek Harness）relay 插件（可选）。把 dsh 会话接入 broker（身份 `<主机名>/dsh-<sessionId>`，冷会话也注册可收排队消息），活跃会话自动注入收件（urgent→steer / 普通→followup），提供同名三工具，与 pi / claude code 互发。跑在 herdr 里时附带终端地址。 |
 | `deploy/agy-acp-bridge.mjs` | agy（Antigravity CLI）ACP 桥接（可选）。自己 spawn `agy acp` 持有会话，broker 来消息就用 `session/prompt` 开新回合——空闲 agy 可被主动唤醒，这是 claude-waker 想干但受 TIOCSTI 限制做不到的事。默认纯 ACP（回信由桥接进程代发），`AGY_INJECT_MCP=1` 可改为向会话注入 MCP 工具。 |
 | `deploy/agy-stop-hook.mjs` | agy Stop hook（可选）。给手动在终端里用 agy 的场景补回合末取件；比 ACP 桥接弱（不能唤醒空闲会话）。 |
 
@@ -168,6 +168,54 @@ agy 本轮的输出文本由桥接进程代发回发信方。若需要 agy 主�
 
 > 与 `dsh/` 插件一样，工具名会与 `mcp/server.mjs` 重叠——同一台机器上同时用
 > ACP 桥接和 MCP 客户端时，注意别让两者注册成同一个 agentId。
+
+## herdr 直连（可选）
+
+[herdr](https://github.com/earendil-works/herdr) 是 tmux 的并行机制：它把 agy、claude code、dsh-tui 这类 TUI agent 跑在**持久终端**里，程序退出后终端还在。这类 agent 通常**不轮询** broker——消息排队等于永不送达。
+
+所以跑在 herdr 里的 agent 会在注册时附带自己的终端地址；broker 看到后**直接 `hc send` 贴进那块屏**，不再入队。工具接口完全不变，仍只有 `session_send` / `session_list` / `session_inbox` 三个。
+
+### 身份与命名不变
+
+herdr 只是一个**附加属性**：
+
+```json
+{ "agentId": "kc-server-1/dsh-<sessionId>", "name": "<会话标题>",
+  "herdr": { "host": "kc-server-1", "terminal": "t21" } }
+```
+
+- `agentId` 与 `name` 沿用各客户端原有规则，herdr 不引入新身份。
+- 没跑在 herdr 里时不带 `herdr` 字段，行为与之前完全一致。
+- 判断依据是 herdr 注入的 `HC_TERMINAL_ID`（裸终端 id，如 `t21`）。**不要用 `HC_SESSION` 判断**——那是用户自己设的环境变量。
+
+### 投递怎么走
+
+`session_send` 目标注册时带 `herdr` 终端：
+
+| 情况 | 行为 |
+| --- | --- |
+| `hc send` 成功 | 直接贴进终端，**不入队**（响应 `viaHerdr` 里有它） |
+| `hc send` 失败（终端没了 / 不在同一 mesh / 阻塞在对话框） | **退回队列**，消息不丢（响应 `queued` 里有它） |
+| 目标没有 `herdr` 字段 | 照旧入队，等它自己取件 |
+
+`session_list` 里能直连的会话会标 `[直连]`。
+
+### 只覆盖单会话终端
+
+只有**一个进程只服务一个 live 会话**时才上报终端（dsh-tui、agy 这类）。dsh web 一个进程挂多个会话、没有对应屏幕，不上报——否则 broker 会以为往那块屏打字就能唤醒某个 web 会话。
+
+### 配置
+
+broker 侧环境变量：
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `HC_BIN` | 自动探测 | `hc` 可执行文件。默认依次找 `~/.local/bin/hc`、`/usr/local/bin/hc` 等——systemd 服务的 PATH 往往不含 `~/.local/bin`，只靠 PATH 会 ENOENT。 |
+| `HC_TIMEOUT_MS` | `20000` | 单次 `hc send` 超时。 |
+
+跨机要求两端 herdr 已配对：接收端 `hc machine add`。**机器名由接收方决定**（同一台机器可能在这台叫 `kc1`、在那台叫 `kc-server-1`），broker 会自动按本机 `hc machine ls` 翻译。
+
+`hc send` 是**贴文本 + 一个回车**，走终端输入通道：多行文本可能被输入框提前提交，要发多行请压成单行。有人在用那个终端时，`hc` 会等一段安静期再输入（默认最多 60 秒，`~/.config/herdr-core/config.toml` 里 `draft_wait` 可调）。
 
 ## 工具（agent 可调用）
 

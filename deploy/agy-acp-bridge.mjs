@@ -277,6 +277,13 @@ async function boot () {
   log(`已接入 broker ${BRIDGE_URL} 身份=${AGENT_ID}`)
 }
 
+// herdr 终端地址: 跑在 herdr 里时 herdr 注入 HC_TERMINAL_ID(裸 id, 如 t21)。
+// 身份与命名完全不变, 只把「我在哪块屏上」作为附加属性上报, 别的 agent 便能
+// 用 herdr_send / herdr_read 直接驱动这块屏, 而不必等本进程取件。
+// 注意 HC_SESSION 是用户自己设的, 不能用来判断是否在 herdr 里。
+const HERDR = String(process.env.HC_TERMINAL_ID || '').trim()
+const HERDR_PROBE_DONE = true
+
 async function register () {
   try {
     await api('/register', {
@@ -288,6 +295,7 @@ async function register () {
         cwd: CWD,
         name: `agy-${LABEL}`,
         model: 'agy-acp',
+        ...(HERDR ? { herdr: { host: MACHINE, terminal: HERDR } } : {}),
       }),
     })
   } catch { /* broker 未起时静默重试 */ }
