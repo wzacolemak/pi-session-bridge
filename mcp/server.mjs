@@ -74,8 +74,32 @@ function anchorPid() {
   }
   return pid;
 }
-const AGENT_ID = process.env.BRIDGE_AGENT_ID || `${MACHINE}/cc-${anchorPid()}`;
+
+// tmux: same tmux server => same parent pid, anchorPid collapses.
+// Use TMUX_PANE for uniqueness; use tmux window name for display.
+function tmuxWindowName() {
+  const pane = process.env.TMUX_PANE;
+  if (!pane) return "";
+  try {
+    return child_process
+      .execSync("tmux display-message -p -t " + pane + " #{window_name}", { encoding: "utf8", timeout: 2000 })
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
+const AGENT_ID =
+  process.env.BRIDGE_AGENT_ID ||
+  (process.env.TMUX_PANE
+    ? `${MACHINE}/cc-${anchorPid()}-${process.env.TMUX_PANE.replace(/[^A-Za-z0-9]/g, "")}`
+    : `${MACHINE}/cc-${anchorPid()}`);
 let agentName = process.env.BRIDGE_AGENT_NAME || CFG.agentName || ""; // initialize 握手时若仍为空, 自动补 "客户端名-目录名"
+
+// herdr 终端地址 (裸 id, 如 t21)。跑在 herdr 里时 herdr 会注入 HC_TERMINAL_ID /
+// HC_TERMINAL_SOCKET; 不在此环境时为空, 一切行为与之前一致。
+// 注意 HC_SESSION 是用户自己设的环境变量, 不能用来判断是否在 herdr 里。
+const HERDR = String(process.env.HC_TERMINAL_ID || "").trim();
 
 if (!BRIDGE_URL) {
   log("BRIDGE_URL 未配置 (环境变量 BRIDGE_URL 或 ~/.config/pi-bridge/config.json), 工具调用将返回设置提示");
@@ -188,6 +212,13 @@ function handle(msg) {
     case "initialize": {
       // 从握手的 clientInfo 自动取可读显示名(claude-code → claude-<目录名>),
       // 让 bridge 列表里的 MCP 会话不再是一串 mcp-<pid> 裸 ID; BRIDGE_AGENT_NAME 优先
+      if (!agentName) {
+        const tw = tmuxWindowName();
+        if (tw) {
+          agentName = tw;
+          register();
+        }
+      }
       if (!agentName && params?.clientInfo?.name) {
         const raw = String(params.clientInfo.name).toLowerCase();
         const client = raw.startsWith("claude") ? "claude" : raw;
@@ -283,6 +314,10 @@ function register() {
       pane: process.env.TMUX_PANE || "",        // tmux 唤起器用: claude 在 tmux 里运行时自带
       sty: process.env.STY || "",               // GNU screen 唤起器用: 会话名
       window: process.env.WINDOW === undefined ? "" : String(process.env.WINDOW), // screen 窗口号
+      // herdr 唤起器用: 在 herdr 终端里运行时 herdr 会注入这两个变量。
+      // 身份与命名完全不变, 只是把"我在哪块屏上"作为附加属性告诉 broker,
+      // 别的 agent 于是能用 herdr_send / herdr_read 直接驱动这块屏。
+      ...(HERDR ? { herdr: { host: MACHINE, terminal: HERDR } } : {}),
     }),
   }).catch(() => {});
 }
