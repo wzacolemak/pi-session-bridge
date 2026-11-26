@@ -101,6 +101,61 @@ let agentName = process.env.BRIDGE_AGENT_NAME || CFG.agentName || ""; // initial
 // 注意 HC_SESSION 是用户自己设的环境变量, 不能用来判断是否在 herdr 里。
 const HERDR = String(process.env.HC_TERMINAL_ID || "").trim();
 
+// 上报 herdr 之前必须确认: 这个终端的前台进程**就是**我所属的 agent 本体。
+//
+// 为什么要查: 终端地址只有在"终端 == agent 进程"时才等价于会话的输入通道。
+//   - pty 独占型 (agy-real / claude 直接占着终端): 成立, 贴进终端 = 给 agent 输入;
+//   - attach 型前端 (dsh-tui 之类): 不成立。终端是共享输入框, 可以切到任意会话,
+//     贴进去的文本会落到它**当时选中**的会话, 而不是上报者。实测会串台,
+//     甚至把 "/quit" 这种字符串当成真实指令执行。
+//
+// 判据: 沿父进程链往上找到"非 shell 祖先"(anchorPid 的结果), 它应当等于终端前台进程。
+// 相等 => 终端是我独占了, 可以上报; 不等 => 我是被前端托管的, 绝不能上报。
+const HERDR_OWNED = (() => {
+  if (!HERDR) return false;
+  // 允许显式关闭/强制开启, 便于排障
+  if (process.env.BRIDGE_HERDR === "0") return false;
+  if (process.env.BRIDGE_HERDR === "1") return true;
+  const info = procInfo(anchorPid());
+  const name = String(info && info.name || "").toLowerCase();
+  if (!name) return false;             // 查不到祖先就不冒险
+
+  // (1) attach 型前端持有终端但会切换会话, 一律不上报
+  const ATTACH_TUI = /^(dsh-tui|dsh|tmux|screen|zellij)$/;
+  if (ATTACH_TUI.test(name)) return false;
+
+  // (2) 祖先是 herdr 自己(herdr-core hold)也不行: 这说明我是被 herdr 直接 spawn 的
+  //     裸进程, 前面根本没有 agent 本体, 终端不属于任何会话。
+  if (/^herdr/.test(name)) return false;
+
+  // (3) 决定性判据: 终端前台进程必须**就是**我所属的 agent 本体(anchorPid)。
+  //     相等 => 这个终端被我独占, 贴进去的文字会进到我这里;
+  //     不等 => 我是被别的东西托管的(前端/包装器), 终端不属于我。
+  return herdrTerminalPid(HERDR) === anchorPid();
+})();
+
+/** 问 herdr 要某个终端的前台进程 pid; 失败返回 0。 */
+function herdrTerminalPid(terminal) {
+  const candidates = [
+    process.env.HC_BIN,
+    path.join(os.homedir(), ".local", "bin", "hc"),
+    "/usr/local/bin/hc",
+    "hc",
+  ].filter(Boolean);
+  for (const bin of candidates) {
+    try {
+      const out = child_process.execSync(
+        JSON.stringify(bin) + " get " + JSON.stringify(terminal) + " --json",
+        { encoding: "utf8", timeout: 3000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] },
+      );
+      const j = JSON.parse(out);
+      const pid = Number((j.foreground && j.foreground.pid) || j.pid || 0);
+      if (pid) return pid;
+    } catch { /* 换下一个候选 */ }
+  }
+  return 0;
+}
+
 if (!BRIDGE_URL) {
   log("BRIDGE_URL 未配置 (环境变量 BRIDGE_URL 或 ~/.config/pi-bridge/config.json), 工具调用将返回设置提示");
 }
@@ -314,10 +369,10 @@ function register() {
       pane: process.env.TMUX_PANE || "",        // tmux 唤起器用: claude 在 tmux 里运行时自带
       sty: process.env.STY || "",               // GNU screen 唤起器用: 会话名
       window: process.env.WINDOW === undefined ? "" : String(process.env.WINDOW), // screen 窗口号
-      // herdr 唤起器用: 在 herdr 终端里运行时 herdr 会注入这两个变量。
-      // 身份与命名完全不变, 只是把"我在哪块屏上"作为附加属性告诉 broker,
-      // 别的 agent 于是能用 herdr_send / herdr_read 直接驱动这块屏。
-      ...(HERDR ? { herdr: { host: MACHINE, terminal: HERDR } } : {}),
+      // 只有确认"终端就是我本体"时才上报(见 HERDR_OWNED)。
+      // 身份与命名完全不变, 只是把"我在哪块屏上"作为附加属性告诉 broker:
+      // 对 Stop hook / 拉取式 agent 来说, 这是空闲时唯一能被唤醒的通道。
+      ...(HERDR_OWNED ? { herdr: { host: MACHINE, terminal: HERDR } } : {}),
     }),
   }).catch(() => {});
 }

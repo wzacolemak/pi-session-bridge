@@ -3,3 +3,4 @@ node_modules/
 state.json
 .DS_Store
 .claude/
+.cm

@@ -54,20 +54,20 @@ export const Config = z.object({
   announceToAgent: z.boolean().default(true),
 })
 
-/** 从进程环境探测「我是否跑在 herdr 终端里」(herdr 是 tmux 的并行机制)。
- * herdr 给终端内所有进程注入 HC_TERMINAL_ID / HC_TERMINAL_SOCKET / HC_SCOPE;
- * 不在 herdr 里时三者都没有（HC_SESSION 是用户自己设的，不能当判据）。
- * 探测结果只作为注册时的附加属性上报——消息怎么送由 broker 决定。 */
-function detectHerdr (env = process.env) {
-  const terminal = String(env.HC_TERMINAL_ID || '').trim()
-  if (!terminal) return null
-  return {
-    terminal,
-    socket: String(env.HC_TERMINAL_SOCKET || ''),
-    scope: String(env.HC_SCOPE || ''),
-    host: (os.hostname().split('.')[0] || 'unknown').toLowerCase(),
-  }
-}
+// 为什么 dsh 会话【不】上报 herdr 终端地址
+//
+// dsh 跑在 herdr 里时进程确实带着 HC_TERMINAL_ID, 但那个终端是 dsh-tui 的
+// **前端输入框**, 不是某个会话的专属屏幕:
+//   - dsh-tui 是 attach 型前端, 同一个终端可以切换/附加到任意会话;
+//   - 往终端里 hc send 的文本, 会被 dsh-tui 当成用户输入, 落到它当时选中的会话,
+//     而不是落到"上报了这个终端地址"的那个会话。
+// 实测证据: 向 herdr 终端发消息后, 目标串以 agent/inbox/spliced + user/message
+// (source.kind=user) 出现在另一个会话的事件流里, 从未进入 dsh-tui 本身。
+// 也就是说"终端地址 => 会话"这个映射在 dsh 上根本不成立, 上报它只会造成串台
+// (最坏情况: /quit 之类的字符串被当成真实指令执行)。
+//
+// 因此 dsh 侧一律不上报 herdr —— 消息继续走 broker 队列, 由 relay 注入。
+// pty 独占型 agent (agy-real 直接占着终端) 不受此限, 它们在前端各自上报。
 
 const MACHINE = (os.hostname().split('.')[0] || 'unknown').toLowerCase()
 const MSG_CAP = 20000
@@ -113,15 +113,6 @@ function createRelay (ctx, config) {
   const BRIDGE_URL = String(config?.bridgeUrl || process.env.PI_BRIDGE_URL || process.env.BRIDGE_URL || '').replace(/\/+$/, '')
   const TOKEN = String(config?.token || process.env.PI_BRIDGE_TOKEN || process.env.BRIDGE_TOKEN || '')
   const pollMs = config?.pollMs ?? 3000
-  /** 本进程所在的 herdr 终端; 没跑在 herdr 里时为 null。 */
-  const herdr = detectHerdr()
-  /** 只有「一个进程只服务一个 live 会话」时, 终端才等于那个会话的屏幕(如 dsh-tui)。
-   * dsh web 一个进程挂多个会话、没有对应屏幕, 不上报——否则 broker 会以为往那块屏
-   * 打字就能唤醒某个 web 会话。 */
-  const herdrProps = (liveCount) =>
-    (herdr && liveCount === 1)
-      ? { herdr: { host: MACHINE, terminal: herdr.terminal, scope: herdr.scope } }
-      : {}
 
   const api = async (path, init) => {
     const res = await fetch(BRIDGE_URL + path, {
@@ -188,8 +179,8 @@ function createRelay (ctx, config) {
       // 持续刷新全部历史条目的心跳）。dsh 会话在 GUI/任务中打开时 relay 会在
       // ≤3s 内把它注册上线; 会话关闭后心跳停止, 90s 后被 broker TTL 清除。
       const liveSessions = sessions.filter(e => e.live)
-      // 跑在 herdr 里就把终端地址作为附加属性上报; 身份与命名规则一概不变。
-      const hp = herdrProps(liveSessions.length)
+      // 刻意不带 herdr 字段: dsh 的终端是 dsh-tui 的共享输入框, 不是会话的屏幕,
+      // 上报它会导致消息串台(详见文件头注释)。消息一律走 broker 队列。
       for (const s of liveSessions) {
         const agent = ctx.agents.get(s.sessionId)
         const name = (agent ? titleFromAgent(agent) : '') || s.title
@@ -202,7 +193,6 @@ function createRelay (ctx, config) {
             cwd: s.cwd,
             name,
             model: 'dsh',
-            ...hp,
           }),
         }).catch(() => {})
       }
@@ -290,7 +280,7 @@ function createRelay (ctx, config) {
 
   const listTool = defineTool({
     name: 'session_list',
-    description: '列出 x-agent-bridge broker 上所有机器的活跃 agent 会话（pi、claude code、dsh、agy 等），含 主机/名称、完整 agentId、工作目录与模型。用完整 agentId 作为 session_send 的目标。带 [直连] 标记的会话跑在 herdr 持久终端里，发给它的消息会被 broker 直接贴进那块屏（不必等它取件）；无标记的走离线排队。Triggers: 查看有哪些可用会话、寻找消息目标。',
+    description: '列出 x-agent-bridge broker 上所有机器的活跃 agent 会话（pi、claude code、dsh、agy 等），含 主机/名称、完整 agentId、工作目录与模型。用完整 agentId 作为 session_send 的目标。带 [直连] 标记的会话独占着一个 herdr 终端（如 agy），发给它的消息会被 broker 直接贴进那块屏；无标记的走离线排队。dsh 会话永远走排队——它的终端是 dsh-tui 的共享输入框，不是会话的屏幕。Triggers: 查看有哪些可用会话、寻找消息目标。',
     parameters: {},
     output: {
       schema: {

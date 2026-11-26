@@ -6,7 +6,9 @@ Wants=xab-broker.service
 [Service]
 Type=simple
 # --name 决定身份后缀（<主机名>/agy-<name>），--cwd 是 agy 的工作区
-ExecStart=/usr/local/bin/node %h/pi-bridge/deploy/agy-acp-bridge.mjs --name myagent --cwd %h/projects/myagent --mode accept-edits
+# --name 决定身份后缀（<主机名>/agy-<name>），--cwd 是 agy 的工作区。
+# 下面的 myagent / ~/projects/myagent 是占位值，请改成你自己的。
+ExecStart=/usr/local/bin/node %h/x-agent-bridge/deploy/agy-acp-bridge.mjs --name myagent --cwd %h/projects/myagent --mode accept-edits
 Restart=on-failure
 RestartSec=10
 

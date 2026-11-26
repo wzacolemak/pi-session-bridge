@@ -182,8 +182,15 @@ const server = http.createServer(async (req, res) => {
         state.agents[t] ??= { agentId: t, machine: t.split("/")[0], lastSeen: 0 };
         // 目标上报了 herdr 终端: 直接贴进那块屏, 不等它取件。
         // 失败(终端没了 / 不在同一 mesh / 阻塞在对话框)则退回队列, 消息不丢。
-        const h = state.agents[t].herdr;
-        if (h && h.terminal) {
+        //
+        // 但 dsh 会话永不走这条路: 它的终端是 dsh-tui 的**共享输入框**, 不是会话的
+        // 专属屏幕。往那里贴文本会被 dsh-tui 当作用户输入, 落到它当时选中的会话,
+        // 而不是我们想投递的那个会话——实测会串台(甚至把 "/quit" 之类当指令执行)。
+        // 这里加一道防线, 不依赖上报方自觉: model==='dsh' 一律入队。
+        const targetAgent = state.agents[t];
+        const h = targetAgent.herdr;
+        const herdrAllowed = h && h.terminal && String(targetAgent.model || '').toLowerCase() !== 'dsh';
+        if (herdrAllowed) {
           const addr = await herdrAddress(h.terminal, h.host || state.agents[t].machine);
           const sent = await runHc(["send", addr, flatten(message), "--json"]);
           if (sent.ok) { delivered.push(t); viaHerdr.push(t); continue; }
