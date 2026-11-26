@@ -1,5 +1,5 @@
 // pi session-bridge — 跨机 pi 会话通信扩展
-// 仓库: https://github.com/wzacolemak/pi-session-bridge
+// 仓库: https://github.com/wzacolemak/x-agent-bridge
 // 语义参考 dsh-session-bridge: 顶层会话之间无父子关系地互发消息。
 //
 // 配置解析优先级:

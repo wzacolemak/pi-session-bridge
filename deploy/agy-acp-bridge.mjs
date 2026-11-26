@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pi-session-bridge × agy (Antigravity CLI) ACP 桥接 —— 让 agy 成为 bridge 上
+// x-agent-bridge × agy (Antigravity CLI) ACP 桥接 —— 让 agy 成为 bridge 上
 // 可被主动推送唤醒的一等公民，而不是只能等它自己发起回合的 MCP 客户端。
 //
 // 为什么需要这一层（对比 MCP 方案）：
@@ -249,7 +249,7 @@ log(INJECT_MCP ? '模式: ACP + MCP 工具注入（agy 可自行调用 session_s
 async function boot () {
   const init = await acp.request('initialize', {
     protocolVersion: 1,
-    clientInfo: { name: 'pi-session-bridge-agy', version: '0.1.0' },
+    clientInfo: { name: 'x-agent-bridge-agy', version: '0.1.0' },
   })
   log(`agy ${init?.agentInfo?.version ?? '?'} 就绪`)
 
@@ -319,7 +319,7 @@ async function tick () {
       sessionId,
       prompt: [{
         type: 'text',
-        text: `[跨机消息 / cross-machine message via pi-session-bridge]\n${text}\n\n` +
+        text: `[跨机消息 / cross-machine message via x-agent-bridge]\n${text}\n\n` +
           (INJECT_MCP
             ? '（用 session_send 工具回信，to 为上方的 from；处理完简要说明即可。）'
             : '（直接回答即可，你的回答会自动转达给发信方。）'),

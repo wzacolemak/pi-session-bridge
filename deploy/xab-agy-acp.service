@@ -1,7 +1,7 @@
 [Unit]
-Description=pi-bridge agy ACP bridge (push-wake idle agy)
-After=pi-bridge-broker.service
-Wants=pi-bridge-broker.service
+Description=x-agent-bridge agy ACP bridge (push-wake idle agy)
+After=xab-broker.service
+Wants=xab-broker.service
 
 [Service]
 Type=simple

@@ -9,7 +9,7 @@
 //
 // 安装 (settings.json → hooks):
 //   "hooks": { "Stop": [ { "hooks": [ { "type": "command",
-//     "command": "node /path/to/pi-session-bridge/deploy/claude-code-bridge-hook.mjs",
+//     "command": "node /path/to/x-agent-bridge/deploy/claude-code-bridge-hook.mjs",
 //     "timeout": 15 } ] } ] }
 // 身份: 与 MCP server 相同的 <主机名>/cc-<锚定进程pid> — 两边沿父进程链跳过 shell
 // 包装层后独立算出同一 pid, 天然共享收件箱, 无需手工对齐 (BRIDGE_AGENT_ID 可固定)。

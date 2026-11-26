@@ -1,6 +1,6 @@
 [Unit]
-Description=pi-bridge claude waker (tmux send-keys)
-After=pi-bridge-broker.service
+Description=x-agent-bridge claude waker (tmux send-keys)
+After=xab-broker.service
 
 [Service]
 ExecStart=/usr/local/bin/node /home/colemak/pi-bridge/deploy/claude-waker.mjs

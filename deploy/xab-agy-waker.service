@@ -1,7 +1,7 @@
 [Unit]
-Description=pi-bridge agy waker (tmux send-keys, idle-only)
-After=pi-bridge-broker.service
-Wants=pi-bridge-broker.service
+Description=x-agent-bridge agy waker (tmux send-keys, idle-only)
+After=xab-broker.service
+Wants=xab-broker.service
 
 [Service]
 Type=simple

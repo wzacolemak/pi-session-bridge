@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agy Stop hook 探针：回合结束时从 pi-session-bridge broker 取件。
+// agy Stop hook 探针：回合结束时从 x-agent-bridge broker 取件。
 // 有消息 → {"decision":"continue","reason":...} 把消息当系统消息注入并继续；
 // 无消息 → {} 允许正常停止。
 // 身份用 BRIDGE_AGENT_ID（无则 <host>/agy-<pid>）。
@@ -31,7 +31,7 @@ process.stdin.on('end', async () => {
       .join('\n---\n')
     out({
       decision: 'continue',
-      reason: `[跨机消息 / cross-machine message from pi-session-bridge]\n${text}\n\n（用 session_send 工具回信，to 为上方的 from）`,
+      reason: `[跨机消息 / cross-machine message from x-agent-bridge]\n${text}\n\n（用 session_send 工具回信，to 为上方的 from）`,
     })
   } catch {
     out({})

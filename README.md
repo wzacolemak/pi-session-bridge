@@ -1,63 +1,75 @@
-# pi-session-bridge
+# XAgentBridge
 
-跨机 [pi coding agent](https://github.com/earendil-works/pi) 会话通信插件：让不同机器、相互独立的 pi 顶层会话互发消息。语义参考 [dsh-session-bridge](https://github.com/)（DSH 会话桥），针对 pi 的多机部署现实重新设计为 **broker + extension** 两件套。
+> npm 包名 `x-agent-bridge`（未发布）· dsh 插件名 `x-agent-bridge-dsh` · broker 端口 3777
+
+跨机、跨 agent 种类的**会话消息中继**：让跑在不同机器上的独立顶层会话互发消息，不管对方是 pi、claude code、codex、dsh 还是 agy。
+
+设计目标是「谁在跑不重要」——所有客户端共用同一套消息语义与三个工具，只在注册和投递环节适配各自的运行环境（MCP 拉取、Stop hook、tmux/screen 唤起、herdr 直连）。
 
 ```
 ┌──────────────┐     ┌──────────────┐     ┌──────────────┐
 │  machine A   │     │  machine B   │     │  machine C   │
-│  pi (ext) ───┼─────┼─ pi (ext) ───┼─────┼─ pi (ext)    │
+│  pi / dsh    │     │  claude code │     │  agy / codex │
+│  (ext/relay) │     │  (MCP+hook)  │     │  (ACP/MCP)   │
 └──────┬───────┘     └──────┬───────┘     └──────┬───────┘
        │            HTTP    │            HTTP    │
        └────────────┬───────┴────────────────────┘
                     ▼
           broker (任选一台常驻机器, 默认 :3777)
           注册表 + 离线队列 + 活跃清理
+                 + herdr 直连转发
 ```
+
+## 支持哪些 agent
+
+| Agent | 接入方式 | 身份 | 空闲时能否被唤醒 |
+| --- | --- | --- | --- |
+| **pi** | `src/session-bridge.ts` 扩展 | `<主机名>/<sessionId>` | 扩展轮询，能 |
+| **dsh** | `dsh/` relay 插件 | `<主机名>/dsh-<sessionId>` | relay 轮询，能 |
+| **claude code** | `mcp/server.mjs` + Stop hook + 唤起器 | `<主机名>/cc-<锚定pid>` | tmux/screen 注入，能；裸终端不行 |
+| **codex / gemini cli / 其它 MCP 客户端** | `mcp/server.mjs` | `<主机名>/cc-<锚定pid>` | 拉取式，不能 |
+| **agy** | `deploy/agy-acp-bridge.mjs` (ACP) 或 MCP+hook | `<主机名>/agy-<name>` | ACP 推送，能 |
+
+跑在 [herdr](https://github.com/earendil-works/herdr) 里的任何 agent 会额外带上终端地址，broker 可直接把消息贴进它的屏幕（见 [herdr 直连](#herdr-直连可选)）。
 
 ## 组件
 
 | 组件 | 说明 |
 | --- | --- |
 | `broker/broker.mjs` | 独立消息中继。零依赖，Node >= 16，单文件。维护注册表、按会话离线排队（上限 100 条/会话，溢出丢最旧）、活跃清理（30s 心跳窗口；停止心跳超过 90s 的注册连同其离线队列自动删除，退出即从列表消失）。目标上报了 herdr 终端时改为直接 `hc send` 贴进那块屏（见下）。 |
-| `src/session-bridge.ts` | pi 扩展。周期注册 + 拉取消息并注入会话；提供三个工具、两个斜杠命令。 |
+| `src/session-bridge.ts` | pi 扩展。周期注册 + 拉取消息并注入会话；提供三个工具、两个斜杠命令。跑在 herdr 里时附带终端地址。 |
 | `mcp/server.mjs` | stdio MCP server（零依赖，手工 JSON-RPC 2.0）。让 claude code / codex / gemini cli 等任何 MCP 客户端获得同款三个工具。 |
 | `deploy/claude-code-bridge-hook.mjs` | claude code Stop hook（可选）。回合结束时自动检查收件箱并把消息喂回会话，补上 MCP 拉取式的送达缺口；与 MCP server 共享同一 agentId。 |
-| `deploy/claude-waker.mjs` | 唤起器（可选，Linux）。常驻轮询 broker，把发往本机 claude 会话的消息注入其输入通道并回车——空闲中的 claude 立即被唤醒处理。多策略：tmux pane（`send-keys`）→ GNU screen（`stuff -p <窗口号>`）；裸终端/VS Code/Windows 无安全注入原语，消息留给 Stop hook 回合末送达。配 systemd 服务 `pi-bridge-waker`。 |
+| `deploy/claude-waker.mjs` | 唤起器（可选，Linux）。常驻轮询 broker，把发往本机 claude 会话的消息注入其输入通道并回车——空闲中的 claude 立即被唤醒处理。多策略：tmux pane（`send-keys`）→ GNU screen（`stuff -p <窗口号>`）；裸终端/VS Code/Windows 无安全注入原语，消息留给 Stop hook 回合末送达。配 systemd 服务 `xab-waker`。 |
 | `dsh/` | dsh（DeepSeek Harness）relay 插件（可选）。把 dsh 会话接入 broker（身份 `<主机名>/dsh-<sessionId>`，冷会话也注册可收排队消息），活跃会话自动注入收件（urgent→steer / 普通→followup），提供同名三工具，与 pi / claude code 互发。跑在 herdr 里时附带终端地址。 |
 | `deploy/agy-acp-bridge.mjs` | agy（Antigravity CLI）ACP 桥接（可选）。自己 spawn `agy acp` 持有会话，broker 来消息就用 `session/prompt` 开新回合——空闲 agy 可被主动唤醒，这是 claude-waker 想干但受 TIOCSTI 限制做不到的事。默认纯 ACP（回信由桥接进程代发），`AGY_INJECT_MCP=1` 可改为向会话注入 MCP 工具。 |
 | `deploy/agy-stop-hook.mjs` | agy Stop hook（可选）。给手动在终端里用 agy 的场景补回合末取件；比 ACP 桥接弱（不能唤醒空闲会话）。 |
 
-所有客户端共用同一个 broker 与消息语义：pi 会话、claude code、codex 之间可以互发消息。
+所有客户端共用同一个 broker、同一套消息语义、同一组工具名：pi、dsh、claude code、codex、agy 之间可以任意互发。
 
 ## 安装
 
 ### 扩展（每台跑 pi 的机器）
 
-**方式一：npm 包（pi >= 0.84 推荐）**
+pi 扩展是单个 TypeScript 文件，pi 内置 typebox，免编译直接加载，无需 `npm install`：
 
 ```bash
-pi install npm:pi-session-bridge
-```
-
-**方式二：源码**
-
-```bash
-git clone https://github.com/wzacolemak/pi-session-bridge.git
+git clone https://github.com/wzacolemak/x-agent-bridge.git
 mkdir -p ~/.pi/agent/extensions
-cp pi-session-bridge/src/session-bridge.ts ~/.pi/agent/extensions/
+cp x-agent-bridge/src/session-bridge.ts ~/.pi/agent/extensions/
 ```
 
-方式二无需 `npm install`：pi 内置 typebox，扩展免编译直接加载。
+> 本包**尚未发布到 npm**，因此没有 `pi install npm:...` 这类命令，请用上面的源码方式。
 
 ### broker（任选一台常驻机器，如实验室服务器）
 
 ```bash
-mkdir -p ~/pi-bridge && cp broker/broker.mjs ~/pi-bridge/
-node ~/pi-bridge/broker.mjs          # 前台试跑
+mkdir -p ~/x-agent-bridge && cp broker/broker.mjs ~/x-agent-bridge/
+node ~/x-agent-bridge/broker.mjs     # 前台试跑
 ```
 
-常驻用 systemd user service（见 `deploy/pi-bridge-broker.service`，拷到
-`~/.config/systemd/user/` 后 `systemctl --user enable --now pi-bridge-broker`）。
+常驻用 systemd user service（见 `deploy/xab-broker.service`，拷到
+`~/.config/systemd/user/` 后 `systemctl --user enable --now xab-broker`）。
 
 ## 配置
 
@@ -66,6 +78,9 @@ node ~/pi-bridge/broker.mjs          # 前台试跑
 1. 环境变量 `PI_BRIDGE_URL`（可选 `PI_BRIDGE_TOKEN`）
 2. 项目级 `./.pi/pi-bridge.json`
 3. 全局 `~/.pi/agent/pi-bridge.json`：
+
+> 配置文件名沿用 `pi-bridge.json`（含 `~/.config/pi-bridge/config.json`）是**为了兼容已部署的
+> 机器**——改名会静默失联。新装环境可以继续用这个名字，它只是文件名，与包名无关。
 
 ```json
 { "bridgeUrl": "http://broker-host:3777", "token": "可选", "pollMs": 5000 }
@@ -79,13 +94,14 @@ broker 环境变量：`BRIDGE_PORT`（默认 3777）、`BRIDGE_TOKEN`（设置�
 `mcp/server.mjs` 是零依赖 stdio MCP server，向任何 MCP 客户端暴露
 `session_send` / `session_list` / `session_inbox`。broker 地址按
 `BRIDGE_URL` 环境变量 → `~/.config/pi-bridge/config.json` →
-`~/.pi/agent/pi-bridge.json` 解析；身份默认 `<主机名>/mcp-<pid>-<rand>`，
+`~/.pi/agent/pi-bridge.json` 解析；身份默认 `<主机名>/cc-<锚定进程pid>`
+（沿父进程链跳过 shell 包装层取 agent 本体），与 Stop hook 天然共享同一收件箱，
 可用 `BRIDGE_AGENT_ID` 固定（配 `BRIDGE_AGENT_NAME` 显示名）。
 
 **claude code**
 
 ```bash
-claude mcp add session-bridge -s user -e BRIDGE_URL=http://broker-host:3777 -- node /path/to/pi-session-bridge/mcp/server.mjs
+claude mcp add session-bridge -s user -e BRIDGE_URL=http://broker-host:3777 -- node /path/to/x-agent-bridge/mcp/server.mjs
 ```
 
 可选（自动收信）：把 `deploy/claude-code-bridge-hook.mjs` 配置为 Stop hook，
@@ -93,19 +109,19 @@ Claude 每次回合结束会自动检查收件箱，有消息则以反馈形式�
 
 ```json
 { "hooks": { "Stop": [ { "hooks": [ { "type": "command",
-  "command": "node /path/to/pi-session-bridge/deploy/claude-code-bridge-hook.mjs" } ] } ] } }
+  "command": "node /path/to/x-agent-bridge/deploy/claude-code-bridge-hook.mjs" } ] } ] } }
 ```
 
-hook 身份是 `<主机名>/cc-<session_id>`；想让它与 MCP server 共享同一收件箱，
-给 MCP server 配 `BRIDGE_AGENT_ID` 与 hook 相同即可（hook 侧请固定
-`BRIDGE_AGENT_ID`，不能用含 session_id 的默认值）。
+hook 与 MCP server 各自沿父进程链算出**同一个** `<主机名>/cc-<锚定pid>`，因此天然
+共享收件箱，无需手工对齐。若两者启动方式不同导致 pid 不一致，用同一个
+`BRIDGE_AGENT_ID` 显式固定即可。
 
 **codex**（`~/.codex/config.toml`）
 
 ```toml
 [mcp_servers.session-bridge]
 command = "node"
-args = ["/path/to/pi-session-bridge/mcp/server.mjs"]
+args = ["/path/to/x-agent-bridge/mcp/server.mjs"]
 env = { BRIDGE_URL = "http://broker-host:3777" }
 ```
 
@@ -115,14 +131,14 @@ env = { BRIDGE_URL = "http://broker-host:3777" }
 ### dsh（DeepSeek Harness）relay 插件（可选）
 
 ```bash
-dsh plugin --profile web add /path/to/pi-session-bridge/dsh
-dsh plugin --profile headless add /path/to/pi-session-bridge/dsh
+dsh plugin --profile web add /path/to/x-agent-bridge/dsh
+dsh plugin --profile headless add /path/to/x-agent-bridge/dsh
 ```
 
 然后在 profile 的 `cordis.patch.yml` 追加：
 
 ```yaml
-- id: pi-session-bridge
+- id: x-agent-bridge
   config:
     bridgeUrl: http://broker-host:3777
 ```
@@ -143,7 +159,7 @@ pi 会话是 `<主机名>/<sessionId>`；claude code 的 MCP server 与 Stop hoo
 
 claude code 的送达与唤醒分两层：**正在工作**的会话由 Stop hook 在回合末喂回；
 **空闲休息**的会话由唤起器（`deploy/claude-waker.mjs`，systemd 用户服务
-`pi-bridge-waker`）注入输入通道唤醒——claude 跑在 tmux（注册 `TMUX_PANE`）用
+`xab-waker`）注入输入通道唤醒——claude 跑在 tmux（注册 `TMUX_PANE`）用
 `send-keys`，跑在 GNU screen（注册 `STY`+`WINDOW`）用 `stuff -p <窗口号>`，
 多行消息自动压成单行避免输入框提前提交。**注意**：TIOCSTI 跨进程注入被内核
 禁止（仅限自身控制终端，实测 EPERM），所以裸 SSH / 桌面终端 / VS Code 集成

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pi-bridge agy waker —— 唤醒空闲的交互式 agy（Antigravity CLI）会话。
+// x-agent-bridge agy waker —— 唤醒空闲的交互式 agy（Antigravity CLI）会话。
 //
 // 为什么单独一个 waker 而不是复用 claude-waker：
 //   1. agy 的 TUI 比 claude 更"满屏"，注入必须在它真正空闲时进行，

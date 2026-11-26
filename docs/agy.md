@@ -1,4 +1,4 @@
-# agy (Antigravity CLI) 接入 pi-session-bridge
+# agy (Antigravity CLI) 接入 x-agent-bridge
 
 agy 有两条接入路径，**推荐 ACP**。两条都实测于 agy 1.5.15 / Linux。
 
@@ -26,7 +26,7 @@ node deploy/agy-acp-bridge.mjs --name agentpriv --cwd ~/projects/AgentPriv \
   --model gemini-4-neon-high --mode accept-edits
 ```
 
-常驻用 systemd 用户服务（照 `pi-bridge-waker.service` 的样式改 ExecStart 即可）。
+常驻用 systemd 用户服务（照 `xab-waker.service` 的样式改 ExecStart 即可）。
 
 ### 它做了什么
 
@@ -103,7 +103,7 @@ agy 原生支持 MCP，配置在 `~/.gemini/config/mcp_config.json`：
 agy mcp add --env BRIDGE_URL=http://127.0.0.1:3777 \
             --env BRIDGE_AGENT_ID=kc-server-1/agy-cli \
             --env BRIDGE_AGENT_NAME=agy-cli \
-            session-bridge node /path/to/pi-session-bridge/mcp/server.mjs
+            session-bridge node /path/to/x-agent-bridge/mcp/server.mjs
 ```
 
 ### 身份：默认自动生成
@@ -121,7 +121,7 @@ agy mcp add --env BRIDGE_URL=http://127.0.0.1:3777 \
 
 ```bash
 agy mcp add --env BRIDGE_URL=http://127.0.0.1:3777 \
-            session-bridge node /path/to/pi-session-bridge/mcp/server.mjs
+            session-bridge node /path/to/x-agent-bridge/mcp/server.mjs
 ```
 
 一次性调用才固定：
@@ -130,7 +130,7 @@ agy mcp add --env BRIDGE_URL=http://127.0.0.1:3777 \
 agy mcp add --env BRIDGE_URL=http://127.0.0.1:3777 \
             --env BRIDGE_AGENT_ID=kc-server-1/agy-once \
             --env BRIDGE_AGENT_NAME=agy-once \
-            session-bridge node /path/to/pi-session-bridge/mcp/server.mjs
+            session-bridge node /path/to/x-agent-bridge/mcp/server.mjs
 ```
 
 > 注意：agy 同时读**全局**和**插件自带**的 `mcp_config.json`（插件在
@@ -200,11 +200,11 @@ CLI 生效就用工作区级 `<workspace>/.agents/hooks.json`。
 
 ```bash
 # 1. 插件（agy 自带安装器，会自动放到 ~/.gemini/config/plugins/）
-agy plugin install /path/to/pi-session-bridge/agy-plugin
+agy plugin install /path/to/x-agent-bridge/agy-plugin
 
 # 2. waker 服务
-cp deploy/pi-bridge-agy-waker.service ~/.config/systemd/user/
-systemctl --user daemon-reload && systemctl --user enable --now pi-bridge-agy-waker
+cp deploy/xab-agy-waker.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now xab-agy-waker
 
 # 3. 重启 agy 让插件生效（交互式会话里 /exit 后再 agy --conversation=<id>）
 ```
@@ -280,7 +280,7 @@ ssh kc1 'cd ~/pi-bridge/deploy && nohup node agy-acp-bridge.mjs \
   --name mytask --cwd /path/to/project > ~/tmp/mytask.log 2>&1 &'
 ```
 
-固定会话建议用 systemd，崩了会自动拉起（照 `deploy/pi-bridge-agy-acp.service` 改 `--name` / `--cwd`）。
+固定会话建议用 systemd，崩了会自动拉起（照 `deploy/xab-agy-acp.service` 改 `--name` / `--cwd`）。
 
 ### 给 agent 的速查
 

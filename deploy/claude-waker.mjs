@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pi-bridge claude waker v3 — 唤醒空闲的 claude code 会话 (Linux)。
+// x-agent-bridge claude waker v3 — 唤醒空闲的 claude code 会话 (Linux)。
 // 唤醒 = 向持有 claude 输入通道的一侧注入按键。可行策略:
 //   1) tmux pane (注册元数据 pane): tmux send-keys 精确投递到指定 pane
 //   2) GNU screen (注册元数据 sty+window): screen -p <窗口号> -X stuff,
@@ -12,7 +12,7 @@
 // 扩展, 其它未知 agent 的投递方式不明, 一律不代收(否则会偷走消息)。
 // 注意: 注入与用户手输可能混排(无抢占检测); 多行消息压成单行(\n → " / "),
 // 避免 TUI 输入框在换行处提前提交。
-// 安装: systemd user 服务 pi-bridge-waker (deploy/pi-bridge-waker.service)。
+// 安装: systemd user 服务 xab-waker (deploy/xab-waker.service)。
 import child_process from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -40,7 +40,7 @@ const TOKEN = CFG.token || "";
 const MACHINE = (os.hostname().split(".")[0] || "unknown").toLowerCase();
 const POLL_MS = Number(CFG.pollMs) > 0 ? Number(CFG.pollMs) : 3000;
 const INJECT_CAP = 4000; // 注入单行长度上限(完整消息仍受 broker 20000 限制)
-const log = (...a) => process.stderr.write(`[pi-bridge-waker] ${a.join(" ")}\n`);
+const log = (...a) => process.stderr.write(`[xab-waker] ${a.join(" ")}\n`);
 if (!BRIDGE_URL) log("BRIDGE_URL 未配置, 唤起器不工作");
 
 async function bridge(p, init) {

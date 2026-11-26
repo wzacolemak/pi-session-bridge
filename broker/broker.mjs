@@ -1,5 +1,5 @@
-// pi-bridge broker — 跨机 pi 会话消息中继（零依赖，Node >= 16）
-// 部署在任选一台常驻机器: ~/pi-bridge/broker.mjs, 端口 3777
+// x-agent-bridge broker — 跨机跨 agent 会话消息中继（零依赖，Node >= 16）
+// 部署在任选一台常驻机器: <目录>/broker.mjs, 端口 3777
 // 端点:
 //   POST /register {agentId, machine, session, cwd, name, model, herdr?:{host,terminal}}
 //   POST /send     {to, from, message, urgent}   to = agentId | "machine:<host>" | "all"
@@ -229,6 +229,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, "0.0.0.0", () => console.log(`[pi-bridge] listening on :${PORT}`));
+server.listen(PORT, "0.0.0.0", () => console.log(`[xab] listening on :${PORT}`));
 gc();
 setInterval(gc, 30 * 1000); // 周期清理死亡注册

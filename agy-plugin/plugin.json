@@ -1,6 +1,6 @@
 {
-  "name": "pi-session-bridge",
-  "displayName": "pi-session-bridge",
-  "description": "与其它机器上的 pi / dsh / claude code 会话互发消息（MCP 工具 + 回合末自动取件）",
+  "name": "x-agent-bridge",
+  "displayName": "XAgentBridge",
+  "description": "与其它机器上的 pi / dsh / claude code / agy 会话互发消息（MCP 工具 + 回合末自动取件）",
   "version": "0.1.0"
 }

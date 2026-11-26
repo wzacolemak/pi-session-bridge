@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// pi-session-bridge MCP server — 让任意支持 MCP 的 agent (claude code / codex / gemini cli / ...)
+// x-agent-bridge MCP server — 让任意支持 MCP 的 agent (claude code / codex / gemini cli / ...)
 // 使用 bridge 的 session_send / session_list / session_inbox 三个工具。
 //
 // 零依赖, stdio 传输 (newline-delimited JSON-RPC 2.0, MCP 2024-11-05 兼容)。
@@ -18,8 +18,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const SERVER_INFO = { name: "pi-session-bridge", version: "0.2.5" };
-const log = (...a) => process.stderr.write(`[pi-session-bridge-mcp] ${a.join(" ")}\n`);
+const SERVER_INFO = { name: "x-agent-bridge", version: "0.2.5" };
+const log = (...a) => process.stderr.write(`[x-agent-bridge-mcp] ${a.join(" ")}\n`);
 
 function loadConfig() {
   const out = {};

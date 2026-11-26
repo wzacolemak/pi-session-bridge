@@ -1,7 +1,7 @@
 {
-  "name": "pi-session-bridge",
+  "name": "x-agent-bridge",
   "version": "0.2.6",
-  "description": "Cross-machine session-to-session communication for the pi coding agent AND any MCP-capable agent (claude code / codex / ...): a zero-dependency message broker, a pi extension, and a stdio MCP server.",
+  "description": "Cross-machine, cross-agent session messaging: let independent top-level sessions of pi, dsh, claude code, codex or agy talk to each other. A zero-dependency broker plus thin adapters per runtime (pi extension, stdio MCP server, dsh relay, ACP bridge), with optional herdr terminal passthrough.",
   "type": "module",
   "license": "MIT",
   "author": {
@@ -9,18 +9,28 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wzacolemak/pi-session-bridge.git"
+    "url": "git+https://github.com/wzacolemak/x-agent-bridge.git"
   },
   "bugs": {
-    "url": "https://github.com/wzacolemak/pi-session-bridge/issues"
+    "url": "https://github.com/wzacolemak/x-agent-bridge/issues"
   },
   "keywords": [
     "pi",
     "pi-coding-agent",
     "pi-package",
+    "deepseek-harness",
+    "dsh",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "agy",
+    "mcp",
+    "acp",
+    "herdr",
     "extension",
     "session-bridge",
     "inter-agent",
+    "multi-agent",
     "cross-machine",
     "agent"
   ],
@@ -53,6 +63,6 @@
     ]
   },
   "bin": {
-    "pi-session-bridge-mcp": "mcp/server.mjs"
+    "x-agent-bridge-mcp": "mcp/server.mjs"
   }
 }

@@ -1,4 +1,4 @@
-/** pi-session-bridge dsh relay — 把 dsh 会话接入 pi-session-bridge broker，
+/** x-agent-bridge dsh relay — 把 dsh 会话接入 x-agent-bridge broker，
  * 与其它机器上的 pi / claude code / 任意 MCP agent 互发消息。
  * 每个活跃的顶层 dsh 会话映射为 bridge 身份 `<主机名>/dsh-<sessionId>`：
  * 只注册 live 会话（历史冷会话不注册——否则一个活进程会把全部历史条目
@@ -6,7 +6,7 @@
  * 离线留言窗口与全舰队一致 = 下线后 90s）。
  * 活跃会话周期 poll 收件并以 steer(urgent)/followup 注入。
  * 与 dsh-session-bridge（机箱内插件）互补而非替代，二者请勿同时安装（工具名会冲突）。
- * @module pi-session-bridge-dsh */
+ * @module x-agent-bridge-dsh */
 import { createRequire } from 'node:module'
 import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -28,7 +28,7 @@ function resolveHarness (id, extraAnchors = []) {
       errors.push(error)
     }
   }
-  throw new Error(`pi-session-bridge-dsh: cannot resolve runtime package "${id}"; install this package in a DSH profile or set DSH_RUNTIME_ENTRY (${errors[0]?.message ?? 'no anchor'})`)
+  throw new Error(`x-agent-bridge-dsh: cannot resolve runtime package "${id}"; install this package in a DSH profile or set DSH_RUNTIME_ENTRY (${errors[0]?.message ?? 'no anchor'})`)
 }
 // Windows 下 ESM import() 不接受 C:\ 裸路径, 一律转 file:// URL
 const runtimeImport = async (id, extraAnchors = []) => await import(pathToFileURL(resolveHarness(id, extraAnchors)).href)
@@ -40,7 +40,7 @@ const llmAnchor = resolveHarness('@deepseek-ai/dsh-llm')
 const { default: z } = await runtimeImport('@deepseek-ai/schemastery', [llmAnchor])
 const { defineTool } = await runtimeImport('@deepseek-ai/dsh-tools')
 
-export const name = 'pi-session-bridge'
+export const name = 'x-agent-bridge'
 export const inject = ['tools', 'agents', 'systemPrompt', 'commands']
 
 export const Config = z.object({
@@ -76,8 +76,8 @@ const SECTION_ORDER = 156
 
 const bridgeIdOf = (sessionId) => `${MACHINE}/dsh-${sessionId}`
 const SETUP_HINT =
-  'pi-session-bridge relay 未配置 broker 地址：在 profile 的 cordis.patch.yml 写入 ' +
-  '- id: pi-session-bridge / config: { bridgeUrl: "http://broker-host:3777" }，' +
+  'x-agent-bridge relay 未配置 broker 地址：在 profile 的 cordis.patch.yml 写入 ' +
+  '- id: x-agent-bridge / config: { bridgeUrl: "http://broker-host:3777" }，' +
   '或设置环境变量 PI_BRIDGE_URL / BRIDGE_URL。'
 
 /** 顶层会话清单（排除 subagent），与 dsh-session-bridge 相同的取数路径。 */
@@ -212,19 +212,19 @@ function createRelay (ctx, config) {
         if (!inbox || !(inbox.messages || []).length) continue
         const agent = ctx.agents.get(s.sessionId)
         if (agent === undefined) {
-          console.error(`[pi-session-bridge-dsh] live 会话 ${s.sessionId} 取到 ${inbox.messages.length} 条消息但 agents.get 返回空`)
+          console.error(`[x-agent-bridge-dsh] live 会话 ${s.sessionId} 取到 ${inbox.messages.length} 条消息但 agents.get 返回空`)
           continue
         }
         for (const m of inbox.messages) {
           try {
             deliverLive(agent, m)
           } catch (e) {
-            console.error(`[pi-session-bridge-dsh] 投递失败(${s.sessionId}):`, e?.message || e)
+            console.error(`[x-agent-bridge-dsh] 投递失败(${s.sessionId}):`, e?.message || e)
           }
         }
       }
     } catch (e) {
-      console.error('[pi-session-bridge-dsh] tick 失败:', e?.message || e)
+      console.error('[x-agent-bridge-dsh] tick 失败:', e?.message || e)
     } finally {
       busy = false
     }
@@ -232,7 +232,7 @@ function createRelay (ctx, config) {
 
   const startPolling = () => {
     if (!BRIDGE_URL) {
-      console.error('[pi-session-bridge-dsh] bridgeUrl 未配置, relay 不工作 (工具将返回设置提示)')
+      console.error('[x-agent-bridge-dsh] bridgeUrl 未配置, relay 不工作 (工具将返回设置提示)')
       return () => {}
     }
     void tick()
@@ -290,7 +290,7 @@ function createRelay (ctx, config) {
 
   const listTool = defineTool({
     name: 'session_list',
-    description: '列出 pi-session-bridge broker 上所有机器的活跃 agent 会话（pi、claude code、dsh、agy 等），含 主机/名称、完整 agentId、工作目录与模型。用完整 agentId 作为 session_send 的目标。带 [直连] 标记的会话跑在 herdr 持久终端里，发给它的消息会被 broker 直接贴进那块屏（不必等它取件）；无标记的走离线排队。Triggers: 查看有哪些可用会话、寻找消息目标。',
+    description: '列出 x-agent-bridge broker 上所有机器的活跃 agent 会话（pi、claude code、dsh、agy 等），含 主机/名称、完整 agentId、工作目录与模型。用完整 agentId 作为 session_send 的目标。带 [直连] 标记的会话跑在 herdr 持久终端里，发给它的消息会被 broker 直接贴进那块屏（不必等它取件）；无标记的走离线排队。Triggers: 查看有哪些可用会话、寻找消息目标。',
     parameters: {},
     output: {
       schema: {
@@ -391,7 +391,7 @@ function createRelay (ctx, config) {
     },
   })
 
-  const guidance = `本机已安装 pi-session-bridge（dsh relay）：可与其它机器上的 pi / claude code 会话互发消息。session_list 列出 broker 上所有机器的活跃会话（每行含 主机/名称 与方括号内的完整 agentId）；session_send 向其它会话发消息（to=对方完整 agentId，或 machine:<主机名>、all；urgent=true 加急注入目标当前回合）；session_inbox 手动取件（通常无需调用——发往本机 dsh 会话的消息会自动以用户消息形态注入）。跨机消息消耗真实 API 额度；收到消息后用 session_send 回信（to 为消息头里的 from）。本机 dsh 会话的 bridge 身份是 <主机名>/dsh-<sessionId>。用户提到「跨机通信 / 给 pi 或 claude 发消息 / 会话间传消息」时即指本插件。`
+  const guidance = `本机已安装 x-agent-bridge（dsh relay）：可与其它机器上的 pi / claude code 会话互发消息。session_list 列出 broker 上所有机器的活跃会话（每行含 主机/名称 与方括号内的完整 agentId）；session_send 向其它会话发消息（to=对方完整 agentId，或 machine:<主机名>、all；urgent=true 加急注入目标当前回合）；session_inbox 手动取件（通常无需调用——发往本机 dsh 会话的消息会自动以用户消息形态注入）。跨机消息消耗真实 API 额度；收到消息后用 session_send 回信（to 为消息头里的 from）。本机 dsh 会话的 bridge 身份是 <主机名>/dsh-<sessionId>。用户提到「跨机通信 / 给 pi 或 claude 发消息 / 会话间传消息」时即指本插件。`
 
   /** /peers: 人看的会话清单（与 pi 扩展 /peers、MCP session_list 同格式）。 */
   const peersCommand = async () => {
@@ -441,29 +441,29 @@ export function apply (ctx, config) {
   const relay = createRelay(ctx, config)
   if (config?.announceToAgent !== false) {
     ctx.effect(() => ctx.systemPrompt.section({
-      name: 'plugin:pi-session-bridge',
+      name: 'plugin:x-agent-bridge',
       order: SECTION_ORDER,
       text: relay.guidance,
-    }), 'pi-session-bridge: announcement')
+    }), 'x-agent-bridge: announcement')
   }
   ctx.effect(() => {
     const disposers = relay.tools.map(tool => ctx.tools.register(tool))
     return () => { for (const dispose of disposers) dispose() }
-  }, 'pi-session-bridge: tools')
+  }, 'x-agent-bridge: tools')
   ctx.effect(() => {
     const disposers = [
       ctx.commands.register({
         name: 'peers',
-        description: '列出 pi-session-bridge 上所有机器的活跃会话',
+        description: '列出 x-agent-bridge 上所有机器的活跃会话',
         handler: () => relay.peersCommand(),
       }),
       ctx.commands.register({
         name: 'bridge',
-        description: '查看 pi-session-bridge relay 状态',
+        description: '查看 x-agent-bridge relay 状态',
         handler: () => relay.bridgeCommand(),
       }),
     ]
     return () => { for (const dispose of disposers) dispose() }
-  }, 'pi-session-bridge: commands')
-  ctx.effect(() => relay.startPolling(), 'pi-session-bridge: poller')
+  }, 'x-agent-bridge: commands')
+  ctx.effect(() => relay.startPolling(), 'x-agent-bridge: poller')
 }
